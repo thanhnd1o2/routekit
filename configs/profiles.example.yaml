@@ -1,0 +1,11 @@
+trustedDns: []
+profiles:
+  # Every profile must select its own macOS network service.
+  # Use: networksetup -listallnetworkservices
+  # - id: internal-git
+  #   name: Internal Git
+  #   networkService: Corporate VPN
+  #   domains: [git.internal.example]
+  #   dnsServers: [10.0.25.28]
+  #   routes: [10.212.0.0/16]
+  #   probes: [git.internal.example]
