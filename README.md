@@ -10,6 +10,13 @@ make test build
 
 The compiled binary is `./routekit`.
 
+### Homebrew
+
+```sh
+brew tap thanhnd1o2/tap
+brew install routekit
+```
+
 Install it for the current user:
 
 ```sh
