@@ -25,6 +25,16 @@ not already on your `PATH`, add it to your shell configuration before running
 ROUTEKIT_INSTALL_DIR="$HOME/bin" ./install.sh
 ```
 
+Uninstall the user-installed binary:
+
+```sh
+./uninstall.sh
+```
+
+This removes only the binary from `~/.local/bin`. Your profile configuration
+and RouteKit runtime state are preserved. Use `ROUTEKIT_INSTALL_DIR` with the
+same custom destination used for installation when applicable.
+
 Developer checks:
 
 ```sh
