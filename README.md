@@ -10,6 +10,21 @@ make test build
 
 The compiled binary is `./routekit`.
 
+Install it for the current user:
+
+```sh
+./install.sh
+```
+
+This installs `routekit` to `~/.local/bin` without sudo. If that directory is
+not already on your `PATH`, add it to your shell configuration before running
+`routekit` from another directory. To use another destination, set
+`ROUTEKIT_INSTALL_DIR`, for example:
+
+```sh
+ROUTEKIT_INSTALL_DIR="$HOME/bin" ./install.sh
+```
+
 Developer checks:
 
 ```sh
