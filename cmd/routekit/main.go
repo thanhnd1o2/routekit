@@ -38,10 +38,10 @@ func main() {
 		command = args[0]
 		args = args[1:]
 	}
-	// enable and disable mutate the routing table and /etc/resolver. Re-run
-	// ourselves through sudo so the user only authenticates once, instead of
-	// having to remember to prefix the command with sudo.
-	if (command == "enable" || command == "disable") && os.Geteuid() != 0 {
+	// enable, disable, and sync mutate the routing table and /etc/resolver.
+	// Re-run ourselves through sudo so the user only authenticates once,
+	// instead of having to remember to prefix the command with sudo.
+	if (command == "enable" || command == "disable" || command == "sync") && os.Geteuid() != 0 {
 		exe, e := os.Executable()
 		if e != nil {
 			fatal(e)
@@ -118,6 +118,24 @@ func main() {
 			fmt.Println("Dry run successful; no changes made.")
 		} else {
 			fmt.Printf("%s: %s\n", command, args[0])
+		}
+	case "sync":
+		synced, errs := m.Sync(ctx, *dry)
+		if *dry {
+			fmt.Println("Dry run successful; no changes made.")
+			return
+		}
+		for _, id := range synced {
+			fmt.Printf("sync: %s\n", id)
+		}
+		if len(errs) > 0 {
+			for _, e := range errs {
+				fmt.Fprintln(os.Stderr, "routekit:", e)
+			}
+			os.Exit(1)
+		}
+		if len(synced) == 0 {
+			fmt.Println("sync: nothing to sync")
 		}
 	case "tui":
 		if *jsonOut {

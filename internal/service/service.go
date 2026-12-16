@@ -192,6 +192,57 @@ func (m Manager) Disable(ctx context.Context, id string, dry bool) error {
 	}
 	return state.Save(m.StatePath, s)
 }
+// DriftedProfiles returns the IDs of enabled profiles that have at least one
+// backend route missing from the current routing table. This is a read-only
+// check and does not require root.
+func (m Manager) DriftedProfiles(ctx context.Context) ([]string, error) {
+	s, err := state.Load(m.StatePath)
+	if err != nil {
+		return nil, err
+	}
+	var drifted []string
+	for id, ps := range s.Profiles {
+		if !ps.Enabled {
+			continue
+		}
+		for _, r := range ps.BackendRoutes {
+			if !RouteMatches(ctx, m.System, r.Destination, r.Gateway, r.Interface) {
+				drifted = append(drifted, id)
+				break
+			}
+		}
+	}
+	return drifted, nil
+}
+
+// Sync re-enables every currently-enabled profile, reconciling any routes or
+// resolver files that were lost after a reboot, DHCP change, or
+// network-service reorder. Enable is idempotent: routes that are already
+// correct are left untouched. Returns the IDs of profiles that were
+// successfully processed and any per-profile errors encountered.
+func (m Manager) Sync(ctx context.Context, dry bool) ([]string, []error) {
+	if err := requireRoot(); err != nil {
+		return nil, []error{err}
+	}
+	s, err := state.Load(m.StatePath)
+	if err != nil {
+		return nil, []error{err}
+	}
+	var synced []string
+	var errs []error
+	for id, ps := range s.Profiles {
+		if !ps.Enabled {
+			continue
+		}
+		if err := m.Enable(ctx, id, dry); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", id, err))
+			continue
+		}
+		synced = append(synced, id)
+	}
+	return synced, errs
+}
+
 func RouteMatches(ctx context.Context, sys network.System, destination, gateway, iface string) bool {
 	p, e := netip.ParsePrefix(destination)
 	if e != nil {

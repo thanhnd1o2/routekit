@@ -66,3 +66,47 @@ func TestEnableRollbackOnRouteFailure(t *testing.T) {
 		t.Fatalf("routes left after rollback: %#v", fake.Routes)
 	}
 }
+
+func TestDriftedProfiles_NoDrift(t *testing.T) {
+	fake := networktest.New()
+	fake.Routes["10.1.0.0/16|10.0.0.1|en7"] = network.Route{Destination: "10.1.0.0/16", Gateway: "10.0.0.1", Interface: "en7"}
+	m := testManager(fake)
+	m.StatePath = filepath.Join(t.TempDir(), "state.json")
+	// Seed state with one enabled profile whose route is present.
+	writeState(t, m.StatePath, `{"version":1,"profiles":{"one":{"enabled":true,"resolverSuffixes":["one.example"],"backendRoutes":[{"destination":"10.1.0.0/16","gateway":"10.0.0.1","interface":"en7"}],"updatedAt":"2026-01-01T00:00:00Z"}},"dnsRoutes":[]}`)
+	drifted, err := m.DriftedProfiles(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(drifted) != 0 {
+		t.Fatalf("expected no drift, got %v", drifted)
+	}
+}
+
+func TestDriftedProfiles_WithDrift(t *testing.T) {
+	fake := networktest.New() // no routes in table
+	m := testManager(fake)
+	m.StatePath = filepath.Join(t.TempDir(), "state.json")
+	writeState(t, m.StatePath, `{"version":1,"profiles":{"one":{"enabled":true,"resolverSuffixes":["one.example"],"backendRoutes":[{"destination":"10.1.0.0/16","gateway":"10.0.0.1","interface":"en7"}],"updatedAt":"2026-01-01T00:00:00Z"}},"dnsRoutes":[]}`)
+	drifted, err := m.DriftedProfiles(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(drifted) != 1 || drifted[0] != "one" {
+		t.Fatalf("expected [one] drifted, got %v", drifted)
+	}
+}
+
+func TestSyncRequiresRoot(t *testing.T) {
+	synced, errs := testManager(networktest.New()).Sync(context.Background(), true)
+	if len(synced) != 0 || len(errs) == 0 {
+		t.Fatal("Sync() without root should fail")
+	}
+}
+
+func writeState(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+}

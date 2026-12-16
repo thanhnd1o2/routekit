@@ -95,6 +95,7 @@ type model struct {
 	notice                 string
 	profileStates          map[string]bool
 	profileSnapshots       map[string]network.Snapshot
+	driftedProfiles        []string
 	elevated               bool
 	pendingDiscovery       func(model) tea.Cmd
 	pendingProfileAction   string
@@ -103,7 +104,9 @@ type refreshed struct {
 	text      string
 	states    map[string]bool
 	snapshots map[string]network.Snapshot
+	drifted   []string
 }
+type syncDone struct{ errs []error }
 type discovered struct {
 	items []service.AddPreview
 	err   error
@@ -161,11 +164,32 @@ func (m model) resumeProfileAction() (tea.Model, tea.Cmd) {
 	}
 	action := m.pendingProfileAction
 	m.pendingProfileAction = ""
+	if action == "sync" {
+		return m, m.syncCmd()
+	}
 	if len(m.names) == 0 || m.selected >= len(m.names) {
 		m.busy = false
 		return m, nil
 	}
 	return m, m.profileActionCmd(m.names[m.selected], action)
+}
+
+func (m model) syncCmd() tea.Cmd {
+	exe, err := os.Executable()
+	if err != nil {
+		return func() tea.Msg { return syncDone{errs: []error{err}} }
+	}
+	return func() tea.Msg {
+		cmd := exec.Command("sudo", "-n", "--", exe, "--config", m.manager.ConfigPath, "sync")
+		var output strings.Builder
+		cmd.Stdout = &output
+		cmd.Stderr = &output
+		err := cmd.Run()
+		if err != nil {
+			return syncDone{errs: []error{fmt.Errorf("%w: %s", err, strings.TrimSpace(output.String()))}}
+		}
+		return syncDone{}
+	}
 }
 
 // withElevation enables or disables sudo-prefixed routing commands on the
@@ -230,7 +254,8 @@ func (m model) refresh() tea.Cmd {
 			}
 			out += p.Name + "  " + state + "\n"
 		}
-		return refreshed{text: out, states: states, snapshots: snapshots}
+		drifted, _ := m.manager.DriftedProfiles(ctx)
+		return refreshed{text: out, states: states, snapshots: snapshots, drifted: drifted}
 	}
 }
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -246,9 +271,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if x.snapshots != nil {
 			m.profileSnapshots = x.snapshots
 		}
+		m.driftedProfiles = x.drifted
 		if strings.Contains(x.text, "requires root") || strings.Contains(x.text, "routekit:") {
 			m.actionError = x.text
 		}
+	case syncDone:
+		m.busy = false
+		if len(x.errs) > 0 {
+			msgs := []string{}
+			for _, e := range x.errs {
+				msgs = append(msgs, e.Error())
+			}
+			m.actionError = strings.Join(msgs, "; ")
+		} else {
+			m.actionError = ""
+			m.notice = ""
+		}
+		return m, m.refresh()
 	case discovered:
 		// A lookup can finish after the user cancelled its loading view. Ignore
 		// that stale result instead of unexpectedly reopening the wizard.
@@ -452,6 +491,14 @@ func (m model) profileKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r", "R":
 		m.notice = ""
 		return m, m.refresh()
+	case "s", "S":
+		if len(m.driftedProfiles) == 0 {
+			return m, nil
+		}
+		m.busy = true
+		m.actionError = ""
+		m.pendingProfileAction = "sync"
+		return m, checkSudoCmd()
 	case "d", "D":
 		if len(m.names) == 0 {
 			return m, nil
@@ -961,6 +1008,10 @@ func (m model) profilesView() string {
 	if m.notice != "" {
 		b.WriteString(warningStyle.Render("! "+m.notice) + "\n\n")
 	}
+	if len(m.driftedProfiles) > 0 {
+		b.WriteString(warningStyle.Render("⚠  Some routes are missing — RouteKit is not working correctly.") + "\n")
+		b.WriteString(mutedStyle.Render("  Press S to restore all routes, or R to recheck.") + "\n\n")
+	}
 	if len(m.manager.Config.Profiles) == 0 {
 		b.WriteString(accentStyle.Render("No profiles yet.") + "\n\n")
 		b.WriteString(mutedStyle.Render("Add a domain to find a network path, resolve DNS, and propose safe routes.") + "\n")
@@ -990,7 +1041,7 @@ func (m model) profilesView() string {
 		row := fmt.Sprintf("%s%s %s %s\n    %s → %s", prefix, symbol, name, status, mutedStyle.Render(p.Domains[0]), mutedStyle.Render(path))
 		b.WriteString(row + "\n")
 	}
-	b.WriteString("\n" + mutedStyle.Render("↑↓ Select | Enter details | Space toggle | A add | E rename | D delete | Esc back"))
+	b.WriteString("\n" + mutedStyle.Render("↑↓ Select | Enter details | Space toggle | A add | E rename | D delete | S sync | Esc back"))
 	return b.String()
 }
 func (m model) detailView() string {
