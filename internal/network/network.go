@@ -208,6 +208,24 @@ func (Darwin) Discover(ctx context.Context, service string) (Snapshot, error) {
 			}
 		}
 	}
+	// networksetup -getinfo may return a stale static IP and no Router when
+	// the interface is in "Manually Using DHCP Router" mode and has been
+	// reassigned a new DHCP lease (e.g. after USB suspend/reconnect). Fall
+	// back to ipconfig for the live values.
+	if s.Interface != "" {
+		if liveIP, err := run(ctx, "/usr/sbin/ipconfig", "getifaddr", s.Interface); err == nil {
+			if ip := strings.TrimSpace(liveIP); ip != "" {
+				s.IPv4 = ip
+			}
+		}
+		if s.Gateway == "" {
+			if gw, err := run(ctx, "/usr/sbin/ipconfig", "getoption", s.Interface, "router"); err == nil {
+				if gw = strings.TrimSpace(gw); gw != "" {
+					s.Gateway = gw
+				}
+			}
+		}
+	}
 	s.Active = s.Interface != "" && s.IPv4 != "" && s.Gateway != ""
 	if !s.Active {
 		return s, fmt.Errorf("service %q has no active IPv4 gateway", service)
@@ -215,20 +233,32 @@ func (Darwin) Discover(ctx context.Context, service string) (Snapshot, error) {
 	return s, nil
 }
 func (d Darwin) AddRoute(ctx context.Context, r Route) error {
-	_, err := d.privileged(ctx, "/sbin/route", "-n", "add", "-net", r.Destination, r.Gateway)
+	args := []string{"-n", "add", "-net", r.Destination, r.Gateway}
+	if r.Interface != "" {
+		args = append(args, "-ifscope", r.Interface)
+	}
+	_, err := d.privileged(ctx, "/sbin/route", args...)
 	if err == nil {
 		return nil
 	}
 	// A stale host route from an interrupted run must not block discovery.
 	// Point the existing entry at the service we just verified instead.
 	if strings.Contains(err.Error(), "File exists") {
-		_, changeErr := d.privileged(ctx, "/sbin/route", "-n", "change", "-net", r.Destination, r.Gateway)
+		changeArgs := []string{"-n", "change", "-net", r.Destination, r.Gateway}
+		if r.Interface != "" {
+			changeArgs = append(changeArgs, "-ifscope", r.Interface)
+		}
+		_, changeErr := d.privileged(ctx, "/sbin/route", changeArgs...)
 		return changeErr
 	}
 	return err
 }
 func (d Darwin) DeleteRoute(ctx context.Context, r Route) error {
-	_, err := d.privileged(ctx, "/sbin/route", "-n", "delete", "-net", r.Destination, r.Gateway)
+	args := []string{"-n", "delete", "-net", r.Destination, r.Gateway}
+	if r.Interface != "" {
+		args = append(args, "-ifscope", r.Interface)
+	}
+	_, err := d.privileged(ctx, "/sbin/route", args...)
 	if err == nil {
 		return nil
 	}
