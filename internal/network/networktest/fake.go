@@ -59,6 +59,14 @@ func (f *Fake) LookupRoute(_ context.Context, ip netip.Addr) (network.Route, err
 	}
 	return network.Route{}, fmt.Errorf("route not found")
 }
+func (f *Fake) LookupScopedRoute(_ context.Context, ip netip.Addr, iface string) (network.Route, error) {
+	for _, r := range f.Routes {
+		if p, err := netip.ParsePrefix(r.Destination); err == nil && p.Contains(ip) && r.Interface == iface {
+			return r, nil
+		}
+	}
+	return network.Route{}, fmt.Errorf("scoped route not found")
+}
 func (f *Fake) ReadResolver(s string) (string, error) {
 	v, ok := f.Resolvers[s]
 	if !ok {

@@ -38,6 +38,7 @@ type System interface {
 	AddRoute(context.Context, Route) error
 	DeleteRoute(context.Context, Route) error
 	LookupRoute(context.Context, netip.Addr) (Route, error)
+	LookupScopedRoute(context.Context, netip.Addr, string) (Route, error)
 	ReadResolver(string) (string, error)
 	WriteResolver(string, []string) error
 	DeleteResolver(string) error
@@ -280,6 +281,28 @@ func (d Darwin) privileged(ctx context.Context, name string, args ...string) (st
 }
 func (Darwin) LookupRoute(ctx context.Context, ip netip.Addr) (Route, error) {
 	out, err := run(ctx, "/sbin/route", "-n", "get", ip.String())
+	if err != nil {
+		return Route{}, err
+	}
+	r := Route{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 {
+			switch strings.TrimSuffix(f[0], ":") {
+			case "gateway":
+				r.Gateway = f[1]
+			case "interface":
+				r.Interface = f[1]
+			}
+		}
+	}
+	return r, nil
+}
+
+// LookupScopedRoute looks up a route scoped to a specific interface.
+// Routes added with -ifscope are not returned by plain "route get".
+func (Darwin) LookupScopedRoute(ctx context.Context, ip netip.Addr, iface string) (Route, error) {
+	out, err := run(ctx, "/sbin/route", "-n", "get", "-ifscope", iface, ip.String())
 	if err != nil {
 		return Route{}, err
 	}
