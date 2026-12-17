@@ -12,10 +12,17 @@ The compiled binary is `./routekit`.
 
 ### Homebrew
 
+RouteKit is distributed through the project's Homebrew tap, rather than
+`homebrew/core`.
+
 ```sh
 brew tap thanhnd1o2/tap
-brew install routekit
+brew trust thanhnd1o2/tap
+brew install thanhnd1o2/tap/routekit
 ```
+
+`brew trust` is required by Homebrew 7+ before it loads Formulae from a
+third-party tap. Review the tap's Formula before confirming that prompt.
 
 Install it for the current user:
 
