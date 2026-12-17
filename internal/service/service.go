@@ -248,13 +248,6 @@ func RouteMatches(ctx context.Context, sys network.System, destination, gateway,
 	if e != nil {
 		return false
 	}
-	// Try scoped lookup first — routes added with -ifscope are not returned
-	// by plain "route get" and would otherwise always appear as drifted.
-	if iface != "" {
-		if r, e := sys.LookupScopedRoute(ctx, p.Addr(), iface); e == nil && r.Gateway == gateway && r.Interface == iface {
-			return true
-		}
-	}
 	r, e := sys.LookupRoute(ctx, p.Addr())
 	return e == nil && r.Gateway == gateway && r.Interface == iface
 }

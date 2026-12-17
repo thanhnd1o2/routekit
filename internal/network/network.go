@@ -234,32 +234,21 @@ func (Darwin) Discover(ctx context.Context, service string) (Snapshot, error) {
 	return s, nil
 }
 func (d Darwin) AddRoute(ctx context.Context, r Route) error {
-	args := []string{"-n", "add", "-net", r.Destination, r.Gateway}
-	if r.Interface != "" {
-		args = append(args, "-ifscope", r.Interface)
-	}
-	_, err := d.privileged(ctx, "/sbin/route", args...)
+	_, err := d.privileged(ctx, "/sbin/route", "-n", "add", "-net", r.Destination, r.Gateway)
 	if err == nil {
 		return nil
 	}
 	// A stale host route from an interrupted run must not block discovery.
-	// Point the existing entry at the service we just verified instead.
+	// Delete the existing entry and re-add so the correct interface is used.
 	if strings.Contains(err.Error(), "File exists") {
-		changeArgs := []string{"-n", "change", "-net", r.Destination, r.Gateway}
-		if r.Interface != "" {
-			changeArgs = append(changeArgs, "-ifscope", r.Interface)
-		}
-		_, changeErr := d.privileged(ctx, "/sbin/route", changeArgs...)
-		return changeErr
+		_, _ = d.privileged(ctx, "/sbin/route", "-n", "delete", "-net", r.Destination, r.Gateway)
+		_, addErr := d.privileged(ctx, "/sbin/route", "-n", "add", "-net", r.Destination, r.Gateway)
+		return addErr
 	}
 	return err
 }
 func (d Darwin) DeleteRoute(ctx context.Context, r Route) error {
-	args := []string{"-n", "delete", "-net", r.Destination, r.Gateway}
-	if r.Interface != "" {
-		args = append(args, "-ifscope", r.Interface)
-	}
-	_, err := d.privileged(ctx, "/sbin/route", args...)
+	_, err := d.privileged(ctx, "/sbin/route", "-n", "delete", "-net", r.Destination, r.Gateway)
 	if err == nil {
 		return nil
 	}
