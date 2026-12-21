@@ -69,10 +69,14 @@ func TestEnableRollbackOnRouteFailure(t *testing.T) {
 
 func TestDriftedProfiles_NoDrift(t *testing.T) {
 	fake := networktest.New()
+	// Live snapshot reports the current interface as en7.
+	fake.Snapshots["VPN"] = network.Snapshot{Service: "VPN", Gateway: "10.0.0.1", Interface: "en7", Active: true}
 	fake.Routes["10.1.0.0/16|10.0.0.1|en7"] = network.Route{Destination: "10.1.0.0/16", Gateway: "10.0.0.1", Interface: "en7"}
 	m := testManager(fake)
 	m.StatePath = filepath.Join(t.TempDir(), "state.json")
-	// Seed state with one enabled profile whose route is present.
+	// State records the same route — no drift expected even if the stored
+	// interface name were stale, because DriftedProfiles now uses the live
+	// snapshot interface rather than the value saved in state.
 	writeState(t, m.StatePath, `{"version":1,"profiles":{"one":{"enabled":true,"resolverSuffixes":["one.example"],"backendRoutes":[{"destination":"10.1.0.0/16","gateway":"10.0.0.1","interface":"en7"}],"updatedAt":"2026-01-01T00:00:00Z"}},"dnsRoutes":[]}`)
 	drifted, err := m.DriftedProfiles(context.Background())
 	if err != nil {
@@ -83,8 +87,29 @@ func TestDriftedProfiles_NoDrift(t *testing.T) {
 	}
 }
 
+func TestDriftedProfiles_NoDrift_StaleInterface(t *testing.T) {
+	// Simulate the AX88179B scenario: state was saved with en14 but the
+	// adapter reconnected as en12. Routes are present on the live interface
+	// (en12); drift detection must use the live snapshot, not the stale name.
+	fake := networktest.New()
+	fake.Snapshots["VPN"] = network.Snapshot{Service: "VPN", Gateway: "10.0.0.1", Interface: "en12", Active: true}
+	fake.Routes["10.1.0.0/16|10.0.0.1|en12"] = network.Route{Destination: "10.1.0.0/16", Gateway: "10.0.0.1", Interface: "en12"}
+	m := testManager(fake)
+	m.StatePath = filepath.Join(t.TempDir(), "state.json")
+	// State records the old interface name en14.
+	writeState(t, m.StatePath, `{"version":1,"profiles":{"one":{"enabled":true,"resolverSuffixes":["one.example"],"backendRoutes":[{"destination":"10.1.0.0/16","gateway":"10.0.0.1","interface":"en14"}],"updatedAt":"2026-01-01T00:00:00Z"}},"dnsRoutes":[]}`)
+	drifted, err := m.DriftedProfiles(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(drifted) != 0 {
+		t.Fatalf("expected no drift with stale interface name, got %v", drifted)
+	}
+}
+
 func TestDriftedProfiles_WithDrift(t *testing.T) {
 	fake := networktest.New() // no routes in table
+	fake.Snapshots["VPN"] = network.Snapshot{Service: "VPN", Gateway: "10.0.0.1", Interface: "en7", Active: true}
 	m := testManager(fake)
 	m.StatePath = filepath.Join(t.TempDir(), "state.json")
 	writeState(t, m.StatePath, `{"version":1,"profiles":{"one":{"enabled":true,"resolverSuffixes":["one.example"],"backendRoutes":[{"destination":"10.1.0.0/16","gateway":"10.0.0.1","interface":"en7"}],"updatedAt":"2026-01-01T00:00:00Z"}},"dnsRoutes":[]}`)

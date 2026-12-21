@@ -195,6 +195,11 @@ func (m Manager) Disable(ctx context.Context, id string, dry bool) error {
 // DriftedProfiles returns the IDs of enabled profiles that have at least one
 // backend route missing from the current routing table. This is a read-only
 // check and does not require root.
+//
+// The interface name stored in state may differ from the current BSD name when
+// the adapter is reconnected (e.g. AX88179B cycling en12→en14→en12). To
+// avoid false positives, drift is evaluated against the live snapshot rather
+// than the stale interface name recorded at enable-time.
 func (m Manager) DriftedProfiles(ctx context.Context) ([]string, error) {
 	s, err := state.Load(m.StatePath)
 	if err != nil {
@@ -205,8 +210,20 @@ func (m Manager) DriftedProfiles(ctx context.Context) ([]string, error) {
 		if !ps.Enabled {
 			continue
 		}
+		p, ok := m.Config.Profile(id)
+		if !ok {
+			drifted = append(drifted, id)
+			continue
+		}
+		snap, err := m.System.Discover(ctx, m.Config.ServiceFor(p))
+		if err != nil {
+			// Cannot determine current interface; treat as drifted so Sync
+			// can attempt recovery once the service is reachable again.
+			drifted = append(drifted, id)
+			continue
+		}
 		for _, r := range ps.BackendRoutes {
-			if !RouteMatches(ctx, m.System, r.Destination, r.Gateway, r.Interface) {
+			if !RouteMatches(ctx, m.System, r.Destination, snap.Gateway, snap.Interface) {
 				drifted = append(drifted, id)
 				break
 			}
